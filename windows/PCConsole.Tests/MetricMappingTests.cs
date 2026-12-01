@@ -27,7 +27,11 @@ public class MetricMappingTests
             CoreCount: 16,
             AverageTemperatureCelsius: 68.2f,
             PowerWatts: 95.0f,
-            ClockMhz: 5100f
+            ClockMhz: 5100f,
+            BaseClockMhz: 3200f,
+            ThreadCount: 32,
+            FanRpm: 1650,
+            FanSpeedPercent: 52f
         );
 
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -39,6 +43,10 @@ public class MetricMappingTests
         Assert.Contains("\"averageTemperatureCelsius\"", json);
         Assert.Contains("\"powerWatts\"", json);
         Assert.Contains("\"clockMhz\"", json);
+        Assert.Contains("\"baseClockMhz\"", json);
+        Assert.Contains("\"threadCount\"", json);
+        Assert.Contains("\"fanRpm\"", json);
+        Assert.Contains("\"fanSpeedPercent\"", json);
         Assert.DoesNotContain("\"Name\"", json);
         Assert.DoesNotContain("\"TotalLoadPercent\"", json);
     }
@@ -178,8 +186,8 @@ public class MetricMappingTests
         // Output information to verify real sensor detection
         _output.WriteLine($"Machine: {metrics.MachineName}");
         _output.WriteLine($"OS: {metrics.OsVersion}");
-        _output.WriteLine($"CPU: {metrics.Cpu.Name}, Load: {metrics.Cpu.TotalLoadPercent:F1}%, Clock: {metrics.Cpu.ClockMhz} MHz, Temp: {metrics.Cpu.AverageTemperatureCelsius} C, Power: {metrics.Cpu.PowerWatts} W");
-        _output.WriteLine($"GPU: {metrics.Gpu.Name}, Load: {metrics.Gpu.CoreLoadPercent:F1}%, MemUsed: {metrics.Gpu.MemoryUsedMb} MB, MemTotal: {metrics.Gpu.MemoryTotalMb} MB, Temp: {metrics.Gpu.TemperatureCelsius} C, CoreClock: {metrics.Gpu.CoreClockMhz} MHz");
+        _output.WriteLine($"CPU: {metrics.Cpu.Name}, {metrics.Cpu.CoreCount}C/{metrics.Cpu.ThreadCount}T, Load: {metrics.Cpu.TotalLoadPercent:F1}%, Clock: {metrics.Cpu.ClockMhz} MHz, BaseClock: {metrics.Cpu.BaseClockMhz} MHz, Temp: {metrics.Cpu.AverageTemperatureCelsius} C, Power: {metrics.Cpu.PowerWatts} W, Fan: {metrics.Cpu.FanRpm} RPM / {metrics.Cpu.FanSpeedPercent}%");
+        _output.WriteLine($"GPU: {metrics.Gpu.Name}, Load: {metrics.Gpu.CoreLoadPercent:F1}%, MemUsed: {metrics.Gpu.MemoryUsedMb} MB, MemTotal: {metrics.Gpu.MemoryTotalMb} MB, Temp: {metrics.Gpu.TemperatureCelsius} C, CoreClock: {metrics.Gpu.CoreClockMhz} MHz, Power: {metrics.Gpu.PowerWatts} W, Fan: {metrics.Gpu.FanRpm} RPM / {metrics.Gpu.FanSpeedPercent}%");
         _output.WriteLine($"RAM: Used {metrics.Memory.UsedBytes / 1024 / 1024} MB / {metrics.Memory.TotalBytes / 1024 / 1024} MB ({metrics.Memory.UsedPercent:F1}%), Available: {metrics.Memory.AvailableBytes / 1024 / 1024} MB");
         _output.WriteLine($"Storage count: {metrics.StorageList.Count}");
         foreach (var s in metrics.StorageList)
@@ -191,6 +199,55 @@ public class MetricMappingTests
         {
             _output.WriteLine($"  Network: {n.AdapterName} - Down: {n.BytesReceivedPerSec} B/s, Up: {n.BytesSentPerSec} B/s");
         }
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True((metrics.Cpu.ThreadCount ?? 0) > 0, "Expected non-zero CPU thread count");
+            Assert.True((metrics.Cpu.BaseClockMhz ?? 0f) > 0f, "Expected non-zero CPU base clock");
+            Assert.True((metrics.Cpu.ClockMhz ?? 0f) > 0f, "Expected non-zero CPU current clock");
+        }
+    }
+
+    [Fact]
+    public void LibreHardwareService_ResolveBoardFans_MapsCpuAndGpuFansProperly()
+    {
+        var candidates = new List<(string Name, LibreHardwareMonitor.Hardware.SensorType Type, float Value)>
+        {
+            ("Chassis #1", LibreHardwareMonitor.Hardware.SensorType.Fan, 950f),
+            ("CPU Fan", LibreHardwareMonitor.Hardware.SensorType.Fan, 1850f),
+            ("CPU Fan", LibreHardwareMonitor.Hardware.SensorType.Control, 62f),
+            ("GPU Fan", LibreHardwareMonitor.Hardware.SensorType.Fan, 2100f),
+            ("GPU Fan", LibreHardwareMonitor.Hardware.SensorType.Control, 70f)
+        };
+
+        var result = PCConsole.Hardware.Monitors.LibreHardwareService.ResolveBoardFans(candidates);
+
+        Assert.Equal(1850, result.CpuFanRpm);
+        Assert.Equal(62f, result.CpuFanPercent);
+        Assert.Equal(2100, result.GpuFanRpm);
+        Assert.Equal(70f, result.GpuFanPercent);
+    }
+
+    [Fact]
+    public void WindowsNativeTelemetryProvider_ParsesAsusDstsFanAndThermalUnits()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        // 0x00010018 => present (0x10000) + 24 (x100 RPM = 2400 RPM)
+        Assert.Equal(2400, PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ParseAsusDstsFanRpm(0x00010018u));
+        // 0x00010960 => direct RPM (2400 > 150)
+        Assert.Equal(2400, PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ParseAsusDstsFanRpm(0x00010960u));
+        // 0x00010000 => present, 0 RPM (0 dB stop)
+        Assert.Equal(0, PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ParseAsusDstsFanRpm(0x00010000u));
+        // Unsupported / invalid
+        Assert.Null(PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ParseAsusDstsFanRpm(0u));
+        Assert.Null(PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ParseAsusDstsFanRpm(0xFFFFFFFFu));
+
+        // 3192 tenths of Kelvin => 319.2 - 273.15 = 46.05 C
+        var temp = PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ConvertTenthsKelvinToCelsius(3192);
+        Assert.NotNull(temp);
+        Assert.InRange(temp!.Value, 46.0f, 46.1f);
+        Assert.Null(PCConsole.Hardware.Monitors.WindowsNativeTelemetryProvider.ConvertTenthsKelvinToCelsius(0));
     }
 }
 

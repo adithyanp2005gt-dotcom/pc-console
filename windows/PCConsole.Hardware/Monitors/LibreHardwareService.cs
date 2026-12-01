@@ -14,23 +14,28 @@ public class LibreHardwareService : IHardwareMonitor
 {
     private readonly ILogger<LibreHardwareService> _logger;
     private readonly Computer _computer;
+    private readonly WindowsNativeTelemetryProvider _nativeTelemetry;
     private bool _isInitialized;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     public LibreHardwareService(ILogger<LibreHardwareService> logger)
     {
         _logger = logger;
+        _nativeTelemetry = new WindowsNativeTelemetryProvider(logger);
         _computer = new Computer
         {
             IsCpuEnabled = true,
             IsGpuEnabled = true,
             IsMemoryEnabled = true,
             IsMotherboardEnabled = true,
-            IsControllerEnabled = false, // Reduces noise; enable if fan controllers needed
+            IsControllerEnabled = true,
             IsNetworkEnabled = true,
             IsStorageEnabled = true
         };
     }
+
+    public static bool IsRunningAsAdministrator() =>
+        OperatingSystem.IsWindows() && WindowsNativeTelemetryProvider.IsRunningAsAdministrator();
 
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -42,10 +47,16 @@ public class LibreHardwareService : IHardwareMonitor
             _isInitialized = true;
             _logger.LogInformation("LibreHardwareMonitor initialized. Hardware devices discovered: {Count}",
                 _computer.Hardware.Count);
+
+            if (OperatingSystem.IsWindows() && !WindowsNativeTelemetryProvider.IsRunningAsAdministrator())
+            {
+                _logger.LogInformation(
+                    "Agent is running without Administrator privileges. OS fallbacks will provide CPU clocks, base clock, and thermal zone temp; run elevated or as Windows Service with PawnIO for CPU package power and EC/ASUS fan RPMs.");
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to initialize LibreHardwareMonitor. Hardware telemetry will be unavailable.");
+            _logger.LogError(ex, "Failed to initialize LibreHardwareMonitor. Falling back to native Windows telemetry.");
         }
 
         return Task.CompletedTask;
@@ -66,9 +77,15 @@ public class LibreHardwareService : IHardwareMonitor
 
     private SystemMetrics BuildMetrics()
     {
+        var (coreCount, threadCount, baseClockMhz, fallbackClockMhz) = OperatingSystem.IsWindows()
+            ? _nativeTelemetry.ReadCpuTopologyAndClocks()
+            : (Environment.ProcessorCount, Environment.ProcessorCount, (float?)null, (float?)null);
+
         if (!_isInitialized)
         {
-            // Return minimal real system info even when LHM is unavailable
+            float? fallbackTemp = OperatingSystem.IsWindows() ? _nativeTelemetry.ReadFallbackThermalCelsius() : null;
+            FanTelemetrySnapshot fans = OperatingSystem.IsWindows() ? _nativeTelemetry.ReadFallbackFans() : default;
+
             return new SystemMetrics(
                 Timestamp: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 MachineName: Environment.MachineName,
@@ -77,22 +94,31 @@ public class LibreHardwareService : IHardwareMonitor
                 Cpu: new CpuMetrics(
                     Name: Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "CPU",
                     TotalLoadPercent: 0f,
-                    CoreCount: Environment.ProcessorCount),
-                Gpu: new GpuMetrics("GPU", 0f, 0, 0),
+                    CoreCount: coreCount,
+                    AverageTemperatureCelsius: fallbackTemp,
+                    PowerWatts: null,
+                    ClockMhz: fallbackClockMhz,
+                    BaseClockMhz: baseClockMhz,
+                    ThreadCount: threadCount,
+                    FanRpm: fans.CpuFanRpm,
+                    FanSpeedPercent: fans.CpuFanPercent),
+                Gpu: new GpuMetrics(
+                    Name: "GPU",
+                    CoreLoadPercent: 0f,
+                    MemoryUsedMb: 0,
+                    MemoryTotalMb: 0,
+                    FanSpeedPercent: fans.GpuFanPercent,
+                    FanRpm: fans.GpuFanRpm),
                 Memory: new MemoryMetrics(0, 0, 0f, 0),
                 StorageList: Array.Empty<StorageMetrics>(),
                 NetworkList: Array.Empty<NetworkMetrics>()
             );
         }
 
-        // Update all hardware sensors before reading
+        // Update all hardware sensors recursively before reading
         foreach (var hardware in _computer.Hardware)
         {
-            try { hardware.Update(); } catch { /* non-fatal */ }
-            foreach (var sub in hardware.SubHardware)
-            {
-                try { sub.Update(); } catch { /* non-fatal */ }
-            }
+            UpdateRecursive(hardware);
         }
 
         CpuMetrics? cpuMetrics = null;
@@ -100,6 +126,8 @@ public class LibreHardwareService : IHardwareMonitor
         MemoryMetrics? memMetrics = null;
         var storageList = new List<StorageMetrics>();
         var networkList = new List<NetworkMetrics>();
+        var boardFanCandidates = new List<(string Name, SensorType Type, float Value)>();
+        float? boardCpuTemp = null;
 
         foreach (var hardware in _computer.Hardware)
         {
@@ -108,7 +136,7 @@ public class LibreHardwareService : IHardwareMonitor
                 switch (hardware.HardwareType)
                 {
                     case HardwareType.Cpu:
-                        cpuMetrics = ReadCpu(hardware);
+                        cpuMetrics = ReadCpu(hardware, coreCount, threadCount, baseClockMhz);
                         break;
 
                     case HardwareType.GpuNvidia:
@@ -116,6 +144,13 @@ public class LibreHardwareService : IHardwareMonitor
                     case HardwareType.GpuIntel:
                         // Use first GPU only; multi-GPU not in scope for v1
                         gpuMetrics ??= ReadGpu(hardware);
+                        break;
+
+                    case HardwareType.Motherboard:
+                    case HardwareType.SuperIO:
+                    case HardwareType.EmbeddedController:
+                    case HardwareType.Cooler:
+                        CollectMotherboardOrCoolerTelemetry(hardware, boardFanCandidates, ref boardCpuTemp);
                         break;
 
                     case HardwareType.Memory:
@@ -177,16 +212,60 @@ public class LibreHardwareService : IHardwareMonitor
             }
         }
 
+        var (boardCpuFanRpm, boardCpuFanPct, boardGpuFanRpm, boardGpuFanPct) = ResolveBoardFans(boardFanCandidates);
+
+        cpuMetrics ??= new CpuMetrics(
+            Name: Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "CPU",
+            TotalLoadPercent: 0f,
+            CoreCount: coreCount,
+            BaseClockMhz: baseClockMhz,
+            ThreadCount: threadCount);
+
+        gpuMetrics ??= new GpuMetrics("GPU", 0f, 0, 0);
+
+        float? resolvedCpuTemp = cpuMetrics.AverageTemperatureCelsius ?? boardCpuTemp;
+        if (!resolvedCpuTemp.HasValue && OperatingSystem.IsWindows())
+            resolvedCpuTemp = _nativeTelemetry.ReadFallbackThermalCelsius();
+
+        float? resolvedCpuClock = cpuMetrics.ClockMhz ?? fallbackClockMhz;
+        int? resolvedCpuFanRpm = cpuMetrics.FanRpm ?? boardCpuFanRpm;
+        float? resolvedCpuFanPct = cpuMetrics.FanSpeedPercent ?? boardCpuFanPct;
+        int? resolvedGpuFanRpm = gpuMetrics.FanRpm ?? boardGpuFanRpm;
+        float? resolvedGpuFanPct = gpuMetrics.FanSpeedPercent ?? boardGpuFanPct;
+
+        if ((!resolvedCpuFanRpm.HasValue || !resolvedGpuFanRpm.HasValue) && OperatingSystem.IsWindows())
+        {
+            var nativeFans = _nativeTelemetry.ReadFallbackFans();
+            resolvedCpuFanRpm ??= nativeFans.CpuFanRpm;
+            resolvedCpuFanPct ??= nativeFans.CpuFanPercent;
+            resolvedGpuFanRpm ??= nativeFans.GpuFanRpm;
+            resolvedGpuFanPct ??= nativeFans.GpuFanPercent;
+        }
+
+        cpuMetrics = cpuMetrics with
+        {
+            CoreCount = cpuMetrics.CoreCount > 0 ? cpuMetrics.CoreCount : coreCount,
+            ThreadCount = cpuMetrics.ThreadCount ?? threadCount,
+            BaseClockMhz = cpuMetrics.BaseClockMhz ?? baseClockMhz,
+            ClockMhz = resolvedCpuClock,
+            AverageTemperatureCelsius = resolvedCpuTemp,
+            FanRpm = resolvedCpuFanRpm,
+            FanSpeedPercent = resolvedCpuFanPct
+        };
+
+        gpuMetrics = gpuMetrics with
+        {
+            FanRpm = resolvedGpuFanRpm,
+            FanSpeedPercent = resolvedGpuFanPct
+        };
+
         return new SystemMetrics(
             Timestamp: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             MachineName: Environment.MachineName,
             OsVersion: Environment.OSVersion.VersionString,
             UptimeSeconds: Environment.TickCount64 / 1000,
-            Cpu: cpuMetrics ?? new CpuMetrics(
-                Name: Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "CPU",
-                TotalLoadPercent: 0f,
-                CoreCount: Environment.ProcessorCount),
-            Gpu: gpuMetrics ?? new GpuMetrics("GPU", 0f, 0, 0),
+            Cpu: cpuMetrics,
+            Gpu: gpuMetrics,
             Memory: memMetrics ?? new MemoryMetrics(0, 0, 0f, 0),
             StorageList: storageList,
             NetworkList: networkList
@@ -195,12 +274,16 @@ public class LibreHardwareService : IHardwareMonitor
 
     // ─── CPU ────────────────────────────────────────────────────────────────
 
-    private CpuMetrics ReadCpu(IHardware hw)
+    private CpuMetrics ReadCpu(IHardware hw, int coreCount, int threadCount, float? baseClockMhz)
     {
         float totalLoad = 0f;
-        float? avgTemp = null;
-        float? powerWatts = null;
-        float? clockMhz = null;
+        float? preferredTemp = null;
+        float? packagePower = null;
+        float? coresPower = null;
+        float smuCorePowerSum = 0f;
+        int smuCorePowerCount = 0;
+        int? fanRpm = null;
+        float? fanPercent = null;
         var temps = new List<float>();
         var clocks = new List<float>();
 
@@ -213,36 +296,71 @@ public class LibreHardwareService : IHardwareMonitor
                     break;
 
                 case SensorType.Temperature:
-                    if (sensor.Value.HasValue && sensor.Value.Value > 0)
+                    if (sensor.Value is > 0 and < 130)
+                    {
                         temps.Add(sensor.Value.Value);
+                        if (sensor.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+                            || sensor.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)
+                            || sensor.Name.Contains("Average", StringComparison.OrdinalIgnoreCase))
+                        {
+                            preferredTemp ??= sensor.Value.Value;
+                        }
+                    }
                     break;
 
-                case SensorType.Power when (sensor.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)
-                                        || sensor.Name.Contains("CPU Package", StringComparison.OrdinalIgnoreCase)):
-                    if (sensor.Value.HasValue && sensor.Value.Value > 0)
-                        powerWatts = sensor.Value;
+                case SensorType.Power:
+                    if (sensor.Value is > 0)
+                    {
+                        if (sensor.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)
+                            || sensor.Name.Contains("PPT", StringComparison.OrdinalIgnoreCase)
+                            || sensor.Name.Contains("Total", StringComparison.OrdinalIgnoreCase))
+                        {
+                            packagePower ??= sensor.Value;
+                        }
+                        else if (sensor.Name.Contains("Cores", StringComparison.OrdinalIgnoreCase))
+                        {
+                            coresPower ??= sensor.Value;
+                        }
+                        else if (sensor.Name.Contains("Core #", StringComparison.OrdinalIgnoreCase))
+                        {
+                            smuCorePowerSum += sensor.Value.Value;
+                            smuCorePowerCount++;
+                        }
+                    }
                     break;
 
                 case SensorType.Clock when !sensor.Name.Contains("Bus", StringComparison.OrdinalIgnoreCase):
-                    if (sensor.Value.HasValue && sensor.Value.Value > 0)
+                    if (sensor.Value is > 0)
                         clocks.Add(sensor.Value.Value);
+                    break;
+
+                case SensorType.Fan:
+                    if (sensor.Value is >= 0 and < 25000)
+                        fanRpm ??= (int)MathF.Round(sensor.Value.Value);
+                    break;
+
+                case SensorType.Control when sensor.Name.Contains("Fan", StringComparison.OrdinalIgnoreCase):
+                    if (sensor.Value is >= 0 and <= 100)
+                        fanPercent ??= sensor.Value.Value;
                     break;
             }
         });
 
-        if (temps.Count > 0)
-            avgTemp = temps.Average();
-
-        if (clocks.Count > 0)
-            clockMhz = clocks.Max(); // Report maximum (boost) clock
+        float? avgTemp = preferredTemp ?? (temps.Count > 0 ? temps.Average() : null);
+        float? clockMhz = clocks.Count > 0 ? clocks.Max() : null; // Report maximum (boost) clock
+        float? powerWatts = packagePower ?? coresPower ?? (smuCorePowerCount > 0 ? smuCorePowerSum : null);
 
         return new CpuMetrics(
             Name: hw.Name,
             TotalLoadPercent: totalLoad,
-            CoreCount: Environment.ProcessorCount,
+            CoreCount: coreCount,
             AverageTemperatureCelsius: avgTemp,
             PowerWatts: powerWatts,
-            ClockMhz: clockMhz
+            ClockMhz: clockMhz,
+            BaseClockMhz: baseClockMhz,
+            ThreadCount: threadCount,
+            FanRpm: fanRpm,
+            FanSpeedPercent: fanPercent
         );
     }
 
@@ -254,6 +372,7 @@ public class LibreHardwareService : IHardwareMonitor
         float? temp = null;
         float? powerWatts = null;
         float? fanPercent = null;
+        int? fanRpm = null;
         float? coreClock = null;
         float? memClock = null;
         long memUsedMb = 0;
@@ -280,11 +399,13 @@ public class LibreHardwareService : IHardwareMonitor
                     break;
 
                 case SensorType.Fan:
-                    fanPercent ??= sensor.Value;
+                    if (sensor.Value is >= 0 and < 25000)
+                        fanRpm ??= (int)MathF.Round(sensor.Value.Value);
                     break;
 
                 case SensorType.Control when sensor.Name.Contains("Fan", StringComparison.OrdinalIgnoreCase):
-                    fanPercent ??= sensor.Value;
+                    if (sensor.Value is >= 0 and <= 100)
+                        fanPercent ??= sensor.Value;
                     break;
 
                 case SensorType.Clock when sensor.Name.Contains("Core", StringComparison.OrdinalIgnoreCase):
@@ -318,7 +439,8 @@ public class LibreHardwareService : IHardwareMonitor
             PowerWatts: powerWatts,
             FanSpeedPercent: fanPercent,
             CoreClockMhz: coreClock,
-            MemoryClockMhz: memClock
+            MemoryClockMhz: memClock,
+            FanRpm: fanRpm
         );
     }
 
@@ -462,9 +584,103 @@ public class LibreHardwareService : IHardwareMonitor
         );
     }
 
+    // ─── Motherboard / SuperIO / Cooler ─────────────────────────────────────
+
+    private static void CollectMotherboardOrCoolerTelemetry(
+        IHardware hw,
+        List<(string Name, SensorType Type, float Value)> fanCandidates,
+        ref float? boardCpuTemp)
+    {
+        float? candidateTemp = boardCpuTemp;
+        ReadSensors(hw, sensor =>
+        {
+            if (!sensor.Value.HasValue) return;
+            float val = sensor.Value.Value;
+
+            switch (sensor.SensorType)
+            {
+                case SensorType.Fan when val is >= 0 and < 25000:
+                    fanCandidates.Add((sensor.Name ?? string.Empty, SensorType.Fan, val));
+                    break;
+
+                case SensorType.Control when val is >= 0 and <= 100
+                    && sensor.Name.Contains("Fan", StringComparison.OrdinalIgnoreCase):
+                    fanCandidates.Add((sensor.Name ?? string.Empty, SensorType.Control, val));
+                    break;
+
+                case SensorType.Temperature when val is > 10 and < 125
+                    && (sensor.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase)
+                        || sensor.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+                        || sensor.Name.Contains("PECI", StringComparison.OrdinalIgnoreCase)):
+                    candidateTemp ??= val;
+                    break;
+            }
+        });
+        boardCpuTemp = candidateTemp;
+    }
+
+    internal static (int? CpuFanRpm, float? CpuFanPercent, int? GpuFanRpm, float? GpuFanPercent) ResolveBoardFans(
+        IReadOnlyList<(string Name, SensorType Type, float Value)> candidates)
+    {
+        if (candidates.Count == 0) return default;
+
+        int? cpuRpm = null;
+        float? cpuPct = null;
+        int? gpuRpm = null;
+        float? gpuPct = null;
+        int? firstNonGpuRpm = null;
+        float? firstNonGpuPct = null;
+
+        foreach (var (name, type, value) in candidates)
+        {
+            bool isGpu = name.Contains("GPU", StringComparison.OrdinalIgnoreCase)
+                      || name.Contains("VGA", StringComparison.OrdinalIgnoreCase);
+
+            bool isExplicitCpu = name.Contains("CPU", StringComparison.OrdinalIgnoreCase);
+
+            if (isGpu)
+            {
+                if (type == SensorType.Fan) gpuRpm ??= (int)MathF.Round(value);
+                else if (type == SensorType.Control) gpuPct ??= value;
+                continue;
+            }
+
+            if (isExplicitCpu)
+            {
+                if (type == SensorType.Fan && (cpuRpm == null || name.Contains("Fan", StringComparison.OrdinalIgnoreCase)))
+                    cpuRpm = (int)MathF.Round(value);
+                else if (type == SensorType.Control)
+                    cpuPct ??= value;
+            }
+            else
+            {
+                if (type == SensorType.Fan && firstNonGpuRpm == null && value > 0)
+                    firstNonGpuRpm = (int)MathF.Round(value);
+                else if (type == SensorType.Control && firstNonGpuPct == null)
+                    firstNonGpuPct = value;
+            }
+        }
+
+        return (
+            cpuRpm ?? firstNonGpuRpm,
+            cpuPct ?? firstNonGpuPct,
+            gpuRpm,
+            gpuPct
+        );
+    }
+
     // ─── Helpers ────────────────────────────────────────────────────────────
 
-    /// <summary>Traverse hardware and all subhardware, calling action for each sensor.</summary>
+    private static void UpdateRecursive(IHardware hardware)
+    {
+        try { hardware.Update(); } catch { /* non-fatal */ }
+        foreach (var sub in hardware.SubHardware)
+        {
+            UpdateRecursive(sub);
+        }
+    }
+
+    /// <summary>Traverse hardware and all nested subhardware, calling action for each sensor.</summary>
     private static void ReadSensors(IHardware hardware, Action<ISensor> action)
     {
         foreach (var sensor in hardware.Sensors)
@@ -474,16 +690,14 @@ public class LibreHardwareService : IHardwareMonitor
 
         foreach (var sub in hardware.SubHardware)
         {
-            foreach (var sensor in sub.Sensors)
-            {
-                try { action(sensor); } catch { /* non-fatal */ }
-            }
+            ReadSensors(sub, action);
         }
     }
 
     public void Dispose()
     {
         _lock.Dispose();
+        _nativeTelemetry.Dispose();
         if (_isInitialized)
         {
             try { _computer.Close(); } catch { /* best-effort */ }

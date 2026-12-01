@@ -21,13 +21,14 @@
 
 ### 1. Windows PC Agent
 Download from **Releases** (or build using [`windows/build-release.ps1`](windows/build-release.ps1)):
-- **`PCConsoleSetup-v1.0.0.exe`** (Installer wizard: adds Start Menu/Desktop shortcuts, optional auto-start on login, and uninstaller), **or**
+- **`PCConsoleSetup-v1.0.1.exe`** (Installer wizard: adds Start Menu/Desktop shortcuts including `Full Sensors - Admin`, optional auto-start on login, and uninstaller), **or**
 - **`PCConsole.Agent.exe`** (Standalone self-contained Windows x64 `.exe` — double-click and run immediately).
 
 On first launch:
 1. Approve Windows Defender Firewall if prompted for **Private networks** (needed only for Wi-Fi LAN connections on port `48920`).
 2. `PCConsole.Agent.exe` automatically opens the local QR Pairing Portal at `http://127.0.0.1:48921/`.
-3. **Optional USB Mode:** If you have Android SDK `platform-tools` (`adb.exe`) installed or placed next to `PCConsole.Agent.exe` (`platform-tools/adb.exe`), plug in your phone via USB with USB Debugging enabled for zero-Wi-Fi WSS over ADB reverse.
+3. **Full Hardware Telemetry (CPU Power, MSR Clocks, Laptop/EC Fan RPMs):** Standard non-admin runs already read CPU Temperature (ACPI thermal zones), Base Clock, Active Clock, GPU telemetry, RAM, Storage, and Network. To unlock **CPU Package Power (W)** and **Laptop/ASUS EC Fan RPMs**, install the signed **PawnIO** driver (`winget install --exact --id namazso.PawnIO`) and launch **`PC Console Agent (Full Sensors - Admin)`** (or pass `--elevated`).
+4. **Optional USB Mode:** If you have Android SDK `platform-tools` (`adb.exe`) installed or placed next to `PCConsole.Agent.exe` (`platform-tools/adb.exe`), plug in your phone via USB with USB Debugging enabled for zero-Wi-Fi WSS over ADB reverse.
 
 ### 2. Android App
 Install the APK (`app-debug.apk` / Release APK) on Android 8.0+ (API 26+):
@@ -79,7 +80,7 @@ dotnet test PCConsole.sln
 .\build-release.ps1
 ```
 - Portable self-contained output: `windows/dist/portable/PCConsole.Agent.exe`
-- Windows installer output (when Inno Setup 6 is installed): `windows/dist/installer/PCConsoleSetup-v1.0.0.exe`
+- Windows installer output (when Inno Setup 6 is installed): `windows/dist/installer/PCConsoleSetup-v1.0.1.exe`
 
 ### Android (JDK 17/21 + Android SDK API 35)
 ```powershell

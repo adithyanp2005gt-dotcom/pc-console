@@ -76,7 +76,7 @@ class ConsoleViewModel(
                         val cpuLoad = metrics.cpu.totalLoadPercent
                         val gpuLoad = metrics.gpu.coreLoadPercent
                         val ramUsedPercent = metrics.memory.usedPercent
-                        val cpuTemp = metrics.cpu.averageTemperatureCelsius ?: 50f
+                        val cpuTemp = metrics.cpu.averageTemperatureCelsius ?: 0f
                         val gpuTemp = metrics.gpu.temperatureCelsius ?: 0f
                         val netDown = (metrics.networkList.firstOrNull()?.bytesReceivedPerSec ?: 0L) / 1_000_000f
                         val netUp = (metrics.networkList.firstOrNull()?.bytesSentPerSec ?: 0L) / 1_000_000f

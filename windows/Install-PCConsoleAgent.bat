@@ -24,7 +24,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\PC Console Agent.lnk'); $s.TargetPath = '%INSTALL_DIR%\PCConsole.Agent.exe'; $s.WorkingDirectory = '%INSTALL_DIR%'; $s.Save(); $sm = [Environment]::GetFolderPath('Programs') + '\PC Console'; New-Item -ItemType Directory -Path $sm -Force | Out-Null; $s2 = $ws.CreateShortcut($sm + '\PC Console Agent.lnk'); $s2.TargetPath = '%INSTALL_DIR%\PCConsole.Agent.exe'; $s2.WorkingDirectory = '%INSTALL_DIR%'; $s2.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\PC Console Agent.lnk'); $s.TargetPath = '%INSTALL_DIR%\PCConsole.Agent.exe'; $s.WorkingDirectory = '%INSTALL_DIR%'; $s.Save(); $sm = [Environment]::GetFolderPath('Programs') + '\PC Console'; New-Item -ItemType Directory -Path $sm -Force | Out-Null; $s2 = $ws.CreateShortcut($sm + '\PC Console Agent.lnk'); $s2.TargetPath = '%INSTALL_DIR%\PCConsole.Agent.exe'; $s2.WorkingDirectory = '%INSTALL_DIR%'; $s2.Save(); $s3 = $ws.CreateShortcut($sm + '\PC Console Agent (Full Sensors - Admin).lnk'); $s3.TargetPath = '%INSTALL_DIR%\PCConsole.Agent.exe'; $s3.Arguments = '--elevated'; $s3.WorkingDirectory = '%INSTALL_DIR%'; $s3.Save()"
 
 echo.
 echo Installed cleanly! Starting PC Console Agent...

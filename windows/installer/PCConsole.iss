@@ -1,6 +1,6 @@
 ; Inno Setup 6 Installer Script for PC Console Windows Agent
 #define MyAppName "PC Console Agent"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Adithyan P"
 #define MyAppURL "https://github.com/adithyanp2005gt-dotcom/pc-console"
 #define MyAppExeName "PCConsole.Agent.exe"
@@ -40,6 +40,7 @@ Source: "..\dist\portable\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversi
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName} (Full Sensors - Admin)"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--elevated"
 Name: "{group}\Open QR Pairing Portal"; Filename: "http://127.0.0.1:48921/"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon

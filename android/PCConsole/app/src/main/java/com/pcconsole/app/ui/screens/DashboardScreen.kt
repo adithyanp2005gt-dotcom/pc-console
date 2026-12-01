@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -43,6 +45,11 @@ import com.pcconsole.app.ui.components.DisconnectedView
 import com.pcconsole.app.ui.components.LoadingView
 import com.pcconsole.app.ui.components.MetricCard
 import com.pcconsole.app.ui.components.SectionHeader
+import com.pcconsole.app.ui.components.formatClockGhz
+import com.pcconsole.app.ui.components.formatFanSpeed
+import com.pcconsole.app.ui.components.formatFanSubtitle
+import com.pcconsole.app.ui.components.formatTempCelsius
+import com.pcconsole.app.ui.components.formatWatts
 import com.pcconsole.app.ui.theme.CardBorder
 import com.pcconsole.app.ui.theme.DarkSurface
 import com.pcconsole.app.ui.theme.PrimaryAccent
@@ -144,7 +151,7 @@ private fun DashboardTelemetryContent(
                     CircularGauge(
                         valuePercent = metrics.cpu.totalLoadPercent,
                         label = "CPU Load",
-                        subLabel = "${metrics.cpu.averageTemperatureCelsius?.toInt() ?: 0}°C",
+                        subLabel = formatTempCelsius(metrics.cpu.averageTemperatureCelsius),
                         accentColor = PrimaryAccent,
                         size = 120.dp
                     )
@@ -174,7 +181,7 @@ private fun DashboardTelemetryContent(
                     CircularGauge(
                         valuePercent = metrics.gpu.coreLoadPercent,
                         label = "GPU Load",
-                        subLabel = "${metrics.gpu.temperatureCelsius?.toInt() ?: 0}°C",
+                        subLabel = formatTempCelsius(metrics.gpu.temperatureCelsius),
                         accentColor = SecondaryAccent,
                         size = 120.dp
                     )
@@ -200,8 +207,8 @@ private fun DashboardTelemetryContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val cpuTemp = metrics.cpu.averageTemperatureCelsius?.let { "${it.toInt()}°C" } ?: "--"
-            val gpuTemp = metrics.gpu.temperatureCelsius?.let { "${it.toInt()}°C" } ?: "--"
+            val cpuTemp = formatTempCelsius(metrics.cpu.averageTemperatureCelsius)
+            val gpuTemp = formatTempCelsius(metrics.gpu.temperatureCelsius)
 
             MetricCard(
                 title = "CPU Temp",
@@ -218,6 +225,87 @@ private fun DashboardTelemetryContent(
                 icon = Icons.Default.Thermostat,
                 subtitle = "Core Thermal",
                 accentColor = if ((metrics.gpu.temperatureCelsius ?: 0f) > 80f) WarningAmber else SecondaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // CPU Clock & Base Clock Row
+        val cpuThreads = if (metrics.cpu.threadCount > 0) metrics.cpu.threadCount else metrics.cpu.coreCount
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard(
+                title = "CPU Clock",
+                value = formatClockGhz(metrics.cpu.clockMhz),
+                icon = Icons.Default.Speed,
+                subtitle = "${metrics.cpu.coreCount}C / ${cpuThreads}T Active",
+                accentColor = PrimaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+
+            MetricCard(
+                title = "Base Clock",
+                value = formatClockGhz(metrics.cpu.baseClockMhz),
+                icon = Icons.Default.Speed,
+                subtitle = "Nominal Base Freq",
+                accentColor = SecondaryText,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // CPU & GPU Power Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard(
+                title = "CPU Power",
+                value = formatWatts(metrics.cpu.powerWatts),
+                icon = Icons.Default.Bolt,
+                subtitle = if (metrics.cpu.powerWatts != null) "Package Draw" else "Run as Admin + PawnIO",
+                accentColor = PrimaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+
+            MetricCard(
+                title = "GPU Power",
+                value = formatWatts(metrics.gpu.powerWatts),
+                icon = Icons.Default.Bolt,
+                subtitle = metrics.gpu.coreClockMhz?.let { "Core: ${it.toInt()} MHz" } ?: "Board Draw",
+                accentColor = SecondaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // CPU & GPU Fan Speed Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard(
+                title = "CPU Fan",
+                value = formatFanSpeed(metrics.cpu.fanRpm, metrics.cpu.fanSpeedPercent),
+                icon = Icons.Default.Air,
+                subtitle = formatFanSubtitle(
+                    metrics.cpu.fanRpm,
+                    metrics.cpu.fanSpeedPercent,
+                    "Requires Admin / EC Sensor"
+                ),
+                accentColor = PrimaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+
+            MetricCard(
+                title = "GPU Fan",
+                value = formatFanSpeed(metrics.gpu.fanRpm, metrics.gpu.fanSpeedPercent),
+                icon = Icons.Default.Air,
+                subtitle = formatFanSubtitle(
+                    metrics.gpu.fanRpm,
+                    metrics.gpu.fanSpeedPercent,
+                    "Requires Admin / EC Sensor"
+                ),
+                accentColor = SecondaryAccent,
                 modifier = Modifier.weight(1f)
             )
         }

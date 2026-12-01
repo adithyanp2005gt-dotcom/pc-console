@@ -42,6 +42,11 @@ import com.pcconsole.app.data.model.StorageMetrics
 import com.pcconsole.app.ui.components.DisconnectedView
 import com.pcconsole.app.ui.components.LoadingView
 import com.pcconsole.app.ui.components.SectionHeader
+import com.pcconsole.app.ui.components.formatClockGhz
+import com.pcconsole.app.ui.components.formatClockMhz
+import com.pcconsole.app.ui.components.formatFanSpeed
+import com.pcconsole.app.ui.components.formatTempCelsius
+import com.pcconsole.app.ui.components.formatWatts
 import com.pcconsole.app.ui.theme.CardBorder
 import com.pcconsole.app.ui.theme.DarkSurface
 import com.pcconsole.app.ui.theme.GaugeTrackColor
@@ -104,10 +109,11 @@ private fun HardwareDetailsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. CPU SECTION
+        val resolvedThreads = if (metrics.cpu.threadCount > 0) metrics.cpu.threadCount else metrics.cpu.coreCount
         SectionHeader(
             title = "Processor (CPU)",
             icon = Icons.Default.DeveloperBoard,
-            badgeText = "${metrics.cpu.coreCount}C / ${metrics.cpu.threadCount}T",
+            badgeText = "${metrics.cpu.coreCount}C / ${resolvedThreads}T",
             accentColor = PrimaryAccent
         )
         CpuDetailsCard(cpu = metrics.cpu)
@@ -191,17 +197,18 @@ private fun CpuDetailsCard(cpu: CpuMetrics, modifier: Modifier = Modifier) {
                 )
             }
 
-            // Specs 4-item grid
+            // Specs 6-item grid
+            val cpuThreads = if (cpu.threadCount > 0) cpu.threadCount else cpu.coreCount
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HardwareItemChip(
                     label = "TEMP",
-                    value = cpu.averageTemperatureCelsius?.let { "${it.toInt()}°C" } ?: "--",
+                    value = formatTempCelsius(cpu.averageTemperatureCelsius),
                     accent = if ((cpu.averageTemperatureCelsius ?: 0f) > 80f) WarningAmber else PrimaryAccent,
                     modifier = Modifier.weight(1f)
                 )
                 HardwareItemChip(
                     label = "CLOCK",
-                    value = cpu.clockMhz?.let { "${String.format("%.2f", it / 1000f)} GHz" } ?: "--",
+                    value = formatClockGhz(cpu.clockMhz),
                     accent = PrimaryAccent,
                     modifier = Modifier.weight(1f)
                 )
@@ -209,13 +216,27 @@ private fun CpuDetailsCard(cpu: CpuMetrics, modifier: Modifier = Modifier) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HardwareItemChip(
                     label = "POWER",
-                    value = cpu.powerWatts?.let { "${it.toInt()} W" } ?: "--",
+                    value = formatWatts(cpu.powerWatts),
                     accent = PrimaryAccent,
                     modifier = Modifier.weight(1f)
                 )
                 HardwareItemChip(
                     label = "BASE CLOCK",
-                    value = cpu.baseClockMhz?.let { "${String.format("%.2f", it / 1000f)} GHz" } ?: "--",
+                    value = formatClockGhz(cpu.baseClockMhz),
+                    accent = SecondaryText,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HardwareItemChip(
+                    label = "CPU FAN",
+                    value = formatFanSpeed(cpu.fanRpm, cpu.fanSpeedPercent),
+                    accent = PrimaryAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                HardwareItemChip(
+                    label = "TOPOLOGY",
+                    value = "${cpu.coreCount}C / ${cpuThreads}T",
                     accent = SecondaryText,
                     modifier = Modifier.weight(1f)
                 )
@@ -308,13 +329,13 @@ private fun GpuDetailsCard(gpu: GpuMetrics, modifier: Modifier = Modifier) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HardwareItemChip(
                     label = "TEMP",
-                    value = gpu.temperatureCelsius?.let { "${it.toInt()}°C" } ?: "--",
+                    value = formatTempCelsius(gpu.temperatureCelsius),
                     accent = if ((gpu.temperatureCelsius ?: 0f) > 80f) WarningAmber else SecondaryAccent,
                     modifier = Modifier.weight(1f)
                 )
                 HardwareItemChip(
                     label = "CORE CLOCK",
-                    value = gpu.coreClockMhz?.let { "${it.toInt()} MHz" } ?: "--",
+                    value = formatClockMhz(gpu.coreClockMhz),
                     accent = SecondaryAccent,
                     modifier = Modifier.weight(1f)
                 )
@@ -322,13 +343,27 @@ private fun GpuDetailsCard(gpu: GpuMetrics, modifier: Modifier = Modifier) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HardwareItemChip(
                     label = "POWER",
-                    value = gpu.powerWatts?.let { "${it.toInt()} W" } ?: "--",
+                    value = formatWatts(gpu.powerWatts),
                     accent = SecondaryAccent,
                     modifier = Modifier.weight(1f)
                 )
                 HardwareItemChip(
-                    label = "FAN SPEED",
-                    value = gpu.fanSpeedPercent?.let { "${it.toInt()}%" } ?: "--",
+                    label = "GPU FAN",
+                    value = formatFanSpeed(gpu.fanRpm, gpu.fanSpeedPercent),
+                    accent = SecondaryAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HardwareItemChip(
+                    label = "MEM CLOCK",
+                    value = formatClockMhz(gpu.memoryClockMhz),
+                    accent = SecondaryText,
+                    modifier = Modifier.weight(1f)
+                )
+                HardwareItemChip(
+                    label = "VRAM",
+                    value = if (gpu.memoryTotalMb > 0) "${gpu.memoryUsedMb} / ${gpu.memoryTotalMb} MB" else "--",
                     accent = SecondaryText,
                     modifier = Modifier.weight(1f)
                 )

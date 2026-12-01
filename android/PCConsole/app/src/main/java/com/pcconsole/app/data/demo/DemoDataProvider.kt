@@ -35,7 +35,9 @@ object DemoDataProvider {
                 averageTemperatureCelsius = 58.2f,
                 powerWatts = 105.4f,
                 clockMhz = 4920.0f,
-                baseClockMhz = 4500.0f
+                baseClockMhz = 4500.0f,
+                fanRpm = 1480,
+                fanSpeedPercent = 48.0f
             ),
             gpu = GpuMetrics(
                 name = "NVIDIA GeForce RTX 4090 (24 GB)",
@@ -46,7 +48,8 @@ object DemoDataProvider {
                 powerWatts = 265.0f,
                 fanSpeedPercent = 54.0f,
                 coreClockMhz = 2520.0f,
-                memoryClockMhz = 10500.0f
+                memoryClockMhz = 10500.0f,
+                fanRpm = 1850
             ),
             memory = MemoryMetrics(
                 usedBytes = 22548578304L, // ~21 GB
@@ -183,13 +186,16 @@ object DemoDataProvider {
             cpu = current.cpu.copy(
                 totalLoadPercent = newCpuLoad,
                 averageTemperatureCelsius = newCpuTemp,
-                powerWatts = (65f + (newCpuLoad * 0.8f)).coerceIn(45f, 170f)
+                powerWatts = (65f + (newCpuLoad * 0.8f)).coerceIn(45f, 170f),
+                fanSpeedPercent = (35f + (newCpuTemp - 45f) * 1.4f).coerceIn(25f, 100f),
+                fanRpm = (1100 + ((newCpuTemp - 45f) * 35f).toInt()).coerceIn(900, 3200)
             ),
             gpu = current.gpu.copy(
                 coreLoadPercent = newGpuLoad,
                 temperatureCelsius = newGpuTemp,
                 powerWatts = (120f + (newGpuLoad * 2.1f)).coerceIn(80f, 450f),
-                fanSpeedPercent = (40f + (newGpuTemp - 50f) * 1.5f).coerceIn(30f, 100f)
+                fanSpeedPercent = (40f + (newGpuTemp - 50f) * 1.5f).coerceIn(30f, 100f),
+                fanRpm = (1300 + ((newGpuTemp - 50f) * 40f).toInt()).coerceIn(1000, 3500)
             ),
             networkList = current.networkList.map { net ->
                 net.copy(

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,7 +19,14 @@ using PCConsole.Hardware.Processes;
 bool isServiceFlag = args.Contains("--service", StringComparer.OrdinalIgnoreCase);
 bool isNoBrowserFlag = args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase);
 bool isForceOpenPairing = args.Contains("--open-pairing", StringComparer.OrdinalIgnoreCase);
+bool isElevatedFlag = args.Contains("--elevated", StringComparer.OrdinalIgnoreCase);
 bool isInteractiveConsole = Environment.UserInteractive && !WindowsServiceHelpers.IsWindowsService() && !isServiceFlag;
+
+if (isInteractiveConsole && isElevatedFlag && !LibreHardwareService.IsRunningAsAdministrator())
+{
+    if (TryRelaunchAsAdministrator(args))
+        return;
+}
 
 if (isInteractiveConsole)
 {
@@ -83,6 +91,39 @@ static bool IsLoopbackPortInUse(int port)
     }
     catch
     {
+        return false;
+    }
+}
+
+static bool TryRelaunchAsAdministrator(string[] rawArgs)
+{
+    string? exePath = Environment.ProcessPath;
+    if (string.IsNullOrWhiteSpace(exePath))
+        return false;
+
+    string forwardedArgs = string.Join(" ", rawArgs
+        .Where(a => !a.Equals("--elevated", StringComparison.OrdinalIgnoreCase))
+        .Select(a => a.Contains(' ') ? $"\"{a.Replace("\"", "\\\"")}\"" : a));
+
+    try
+    {
+        var psi = new ProcessStartInfo(exePath, forwardedArgs)
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            WorkingDirectory = AppContext.BaseDirectory
+        };
+        var started = Process.Start(psi);
+        return started != null;
+    }
+    catch (Win32Exception)
+    {
+        Console.WriteLine("Administrator elevation cancelled; continuing in standard user mode.");
+        return false;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Unable to elevate: {ex.Message}; continuing in standard user mode.");
         return false;
     }
 }

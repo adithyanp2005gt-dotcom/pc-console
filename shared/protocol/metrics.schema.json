@@ -16,7 +16,11 @@
         "coreCount": { "type": "integer", "minimum": 1 },
         "averageTemperatureCelsius": { "type": ["number", "null"] },
         "powerWatts": { "type": ["number", "null"] },
-        "clockMhz": { "type": ["number", "null"] }
+        "clockMhz": { "type": ["number", "null"] },
+        "baseClockMhz": { "type": ["number", "null"] },
+        "threadCount": { "type": ["integer", "null"] },
+        "fanRpm": { "type": ["integer", "null"] },
+        "fanSpeedPercent": { "type": ["number", "null"] }
       }
     },
     "gpu": {
@@ -29,7 +33,10 @@
         "memoryTotalMb": { "type": "integer", "minimum": 0 },
         "temperatureCelsius": { "type": ["number", "null"] },
         "powerWatts": { "type": ["number", "null"] },
-        "fanSpeedPercent": { "type": ["number", "null"] }
+        "fanSpeedPercent": { "type": ["number", "null"] },
+        "fanRpm": { "type": ["integer", "null"] },
+        "coreClockMhz": { "type": ["number", "null"] },
+        "memoryClockMhz": { "type": ["number", "null"] }
       }
     },
     "memory": {

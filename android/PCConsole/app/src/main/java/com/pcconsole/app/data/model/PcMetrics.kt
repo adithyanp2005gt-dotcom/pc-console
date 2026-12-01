@@ -8,7 +8,9 @@ data class CpuMetrics(
     val averageTemperatureCelsius: Float? = null,
     val powerWatts: Float? = null,
     val clockMhz: Float? = null,
-    val baseClockMhz: Float? = null
+    val baseClockMhz: Float? = null,
+    val fanRpm: Int? = null,
+    val fanSpeedPercent: Float? = null
 )
 
 data class GpuMetrics(
@@ -20,7 +22,8 @@ data class GpuMetrics(
     val powerWatts: Float? = null,
     val fanSpeedPercent: Float? = null,
     val coreClockMhz: Float? = null,
-    val memoryClockMhz: Float? = null
+    val memoryClockMhz: Float? = null,
+    val fanRpm: Int? = null
 )
 
 data class MemoryMetrics(
