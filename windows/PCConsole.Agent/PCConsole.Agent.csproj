@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
+    <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -9,7 +10,7 @@
     <AssemblyTitle>PC Console Agent</AssemblyTitle>
     <Product>PC Console</Product>
     <Company>PC Console</Company>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Description>PC Console Windows Hardware Telemetry, Security &amp; Remote Control Agent</Description>
   </PropertyGroup>
 

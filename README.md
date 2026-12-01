@@ -21,14 +21,12 @@
 
 ### 1. Windows PC Agent
 Download from **Releases** (or build using [`windows/build-release.ps1`](windows/build-release.ps1)):
-- **`PCConsoleSetup-v1.0.1.exe`** (Installer wizard: adds Start Menu/Desktop shortcuts including `Full Sensors - Admin`, optional auto-start on login, and uninstaller), **or**
-- **`PCConsole.Agent.exe`** (Standalone self-contained Windows x64 `.exe` — double-click and run immediately).
+- **`PCConsoleSetup-v1.0.2.exe`** *(Recommended for all users)* — One-click installer that bundles the signed **PawnIO** driver, opens Private Wi-Fi port `48920` in Windows Firewall, and registers a silent background startup task with Administrator privileges so **CPU Temp, Clocks, CPU Package Power (`W`), and Laptop/Desktop CPU & GPU Fan RPMs** work automatically from every boot with zero manual steps.
+- **`PCConsole.Agent.exe`** *(Portable single-file Windows x64 `.exe`)* — Runs silently in the background (`--console` for live terminal output, `--elevated` to request Admin, `--stop` to terminate).
 
 On first launch:
-1. Approve Windows Defender Firewall if prompted for **Private networks** (needed only for Wi-Fi LAN connections on port `48920`).
-2. `PCConsole.Agent.exe` automatically opens the local QR Pairing Portal at `http://127.0.0.1:48921/`.
-3. **Full Hardware Telemetry (CPU Power, MSR Clocks, Laptop/EC Fan RPMs):** Standard non-admin runs already read CPU Temperature (ACPI thermal zones), Base Clock, Active Clock, GPU telemetry, RAM, Storage, and Network. To unlock **CPU Package Power (W)** and **Laptop/ASUS EC Fan RPMs**, install the signed **PawnIO** driver (`winget install --exact --id namazso.PawnIO`) and launch **`PC Console Agent (Full Sensors - Admin)`** (or pass `--elevated`).
-4. **Optional USB Mode:** If you have Android SDK `platform-tools` (`adb.exe`) installed or placed next to `PCConsole.Agent.exe` (`platform-tools/adb.exe`), plug in your phone via USB with USB Debugging enabled for zero-Wi-Fi WSS over ADB reverse.
+1. Open the QR Pairing Portal at `http://127.0.0.1:48921/` (Setup offers to open it automatically after Finish).
+2. **Optional USB Mode:** If you have Android SDK `platform-tools` (`adb.exe`) installed or placed next to `PCConsole.Agent.exe` (`platform-tools/adb.exe`), plug in your phone via USB with USB Debugging enabled for zero-Wi-Fi WSS over ADB reverse.
 
 ### 2. Android App
 Install the APK (`app-debug.apk` / Release APK) on Android 8.0+ (API 26+):
@@ -80,7 +78,7 @@ dotnet test PCConsole.sln
 .\build-release.ps1
 ```
 - Portable self-contained output: `windows/dist/portable/PCConsole.Agent.exe`
-- Windows installer output (when Inno Setup 6 is installed): `windows/dist/installer/PCConsoleSetup-v1.0.1.exe`
+- Windows installer output (when Inno Setup 6 is installed): `windows/dist/installer/PCConsoleSetup-v1.0.2.exe`
 
 ### Android (JDK 17/21 + Android SDK API 35)
 ```powershell

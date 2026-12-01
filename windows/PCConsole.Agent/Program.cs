@@ -1,12 +1,15 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
+using Microsoft.Extensions.Logging;
 using PCConsole.Agent;
 using PCConsole.Agent.Connectivity;
 using PCConsole.Agent.Discovery;
+using PCConsole.Agent.Logging;
 using PCConsole.Agent.Pairing;
 using PCConsole.Agent.Server;
 using PCConsole.Core.Interfaces;
@@ -20,7 +23,20 @@ bool isServiceFlag = args.Contains("--service", StringComparer.OrdinalIgnoreCase
 bool isNoBrowserFlag = args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase);
 bool isForceOpenPairing = args.Contains("--open-pairing", StringComparer.OrdinalIgnoreCase);
 bool isElevatedFlag = args.Contains("--elevated", StringComparer.OrdinalIgnoreCase);
+bool isConsoleFlag = args.Contains("--console", StringComparer.OrdinalIgnoreCase);
+bool isStopFlag = args.Contains("--stop", StringComparer.OrdinalIgnoreCase);
 bool isInteractiveConsole = Environment.UserInteractive && !WindowsServiceHelpers.IsWindowsService() && !isServiceFlag;
+
+if (isStopFlag)
+{
+    StopOtherAgentInstances();
+    return;
+}
+
+if (isInteractiveConsole && isConsoleFlag && OperatingSystem.IsWindows())
+{
+    NativeConsole.EnsureConsoleWindow();
+}
 
 if (isInteractiveConsole && isElevatedFlag && !LibreHardwareService.IsRunningAsAdministrator())
 {
@@ -30,15 +46,21 @@ if (isInteractiveConsole && isElevatedFlag && !LibreHardwareService.IsRunningAsA
 
 if (isInteractiveConsole)
 {
-    try { Console.Title = "PC Console Agent"; } catch { }
+    if (isConsoleFlag)
+    {
+        try { Console.Title = "PC Console Agent"; } catch { }
+    }
 
     if (IsLoopbackPortInUse(48920))
     {
         const string pairingUrl = "http://127.0.0.1:48921/";
-        Console.WriteLine("PC Console Agent is already running on port 48920.");
+        if (isConsoleFlag)
+            Console.WriteLine("PC Console Agent is already running on port 48920.");
+
         if (!isNoBrowserFlag && IsLoopbackPortInUse(48921))
         {
-            Console.WriteLine($"Opening QR Pairing Portal: {pairingUrl}");
+            if (isConsoleFlag)
+                Console.WriteLine($"Opening QR Pairing Portal: {pairingUrl}");
             try { Process.Start(new ProcessStartInfo(pairingUrl) { UseShellExecute = true }); } catch { }
         }
         return;
@@ -46,6 +68,12 @@ if (isInteractiveConsole)
 }
 
 var builder = Host.CreateApplicationBuilder(args);
+
+string agentLogPath = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "PCConsole",
+    "agent.log");
+builder.Logging.AddProvider(new SimpleFileLoggerProvider(agentLogPath));
 
 // Enable running as a native Windows Background Service
 builder.Services.AddWindowsService(options =>
@@ -118,12 +146,41 @@ static bool TryRelaunchAsAdministrator(string[] rawArgs)
     }
     catch (Win32Exception)
     {
-        Console.WriteLine("Administrator elevation cancelled; continuing in standard user mode.");
         return false;
     }
-    catch (Exception ex)
+    catch
     {
-        Console.WriteLine($"Unable to elevate: {ex.Message}; continuing in standard user mode.");
         return false;
+    }
+}
+
+static void StopOtherAgentInstances()
+{
+    int currentPid = Environment.ProcessId;
+    foreach (var proc in Process.GetProcessesByName("PCConsole.Agent"))
+    {
+        if (proc.Id == currentPid) continue;
+        try { proc.Kill(entireProcessTree: true); } catch { }
+    }
+}
+
+internal static partial class NativeConsole
+{
+    private const int AttachParentProcess = -1;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AllocConsole();
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+
+    public static void EnsureConsoleWindow()
+    {
+        if (GetConsoleWindow() != IntPtr.Zero) return;
+        if (!AttachConsole(AttachParentProcess))
+            AllocConsole();
     }
 }
