@@ -1,0 +1,43 @@
+# Build & IDE outputs
+**/bin/
+**/obj/
+**/publish/
+**/dist/
+*.user
+*.suo
+*.vs/
+.vs/
+.idea/
+.vscode/
+
+# Compiled binaries & installers
+*.exe
+*.dll
+*.pdb
+*.msi
+*.apk
+*.aab
+*.apks
+*.jks
+*.keystore
+
+# Local Gradle & Android Studio artifacts
+android/**/.gradle/
+android/**/build/
+android/**/local.properties
+*.iml
+
+# Runtime / debug databases & UI dumps
+*.db
+*.db-wal
+*.db-shm
+/dialog_exact.xml
+/focus_check.xml
+/mgmt_dump.xml
+/pairing_dialog_dump.xml
+/pin_entered.xml
+/settings_dump.xml
+/ui_cur.xml
+/ui_dump.xml
+/wifi_dump.xml
+*.tmp

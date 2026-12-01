@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">PC Console</string>
+    <string name="title_dashboard">PC Console Dashboard</string>
+    <string name="connection_status">Connection Status</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="usb_mode">USB Connection</string>
+    <string name="wifi_mode">Wi-Fi Connection</string>
+    <string name="system_metrics">System Performance</string>
+    <string name="process_management">Process Management</string>
+</resources>
+

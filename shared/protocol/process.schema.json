@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProcessListPayload",
+  "type": "object",
+  "required": ["processes"],
+  "properties": {
+    "processes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pid", "name", "cpuPercent", "memoryWorkingSetBytes", "threadCount", "priorityClass"],
+        "properties": {
+          "pid": { "type": "integer" },
+          "name": { "type": "string" },
+          "cpuPercent": { "type": "number", "minimum": 0 },
+          "memoryWorkingSetBytes": { "type": "integer", "minimum": 0 },
+          "threadCount": { "type": "integer", "minimum": 0 },
+          "priorityClass": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+

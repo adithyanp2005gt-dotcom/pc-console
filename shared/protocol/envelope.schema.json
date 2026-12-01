@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProtocolMessageEnvelope",
+  "type": "object",
+  "required": ["version", "type", "id", "timestamp", "payload"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": ["1.0"]
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "HANDSHAKE_REQUEST",
+        "HANDSHAKE_RESPONSE",
+        "AUTH_REQUEST",
+        "AUTH_RESPONSE",
+        "METRICS_SUBSCRIPTION",
+        "METRICS_UPDATE",
+        "PROCESS_LIST_REQUEST",
+        "PROCESS_LIST_RESPONSE",
+        "PROCESS_KILL_COMMAND",
+        "COMMAND_RESPONSE",
+        "PING",
+        "PONG",
+        "ERROR"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}
+

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.PCConsole" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/console_dark_bg</item>
+        <item name="android:navigationBarColor">@color/console_dark_bg</item>
+    </style>
+</resources>
+

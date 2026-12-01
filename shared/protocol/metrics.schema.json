@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SystemMetricsPayload",
+  "type": "object",
+  "required": ["machineName", "osVersion", "uptimeSeconds", "cpu", "gpu", "memory"],
+  "properties": {
+    "machineName": { "type": "string" },
+    "osVersion": { "type": "string" },
+    "uptimeSeconds": { "type": "integer" },
+    "cpu": {
+      "type": "object",
+      "required": ["name", "totalLoadPercent", "coreCount"],
+      "properties": {
+        "name": { "type": "string" },
+        "totalLoadPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coreCount": { "type": "integer", "minimum": 1 },
+        "averageTemperatureCelsius": { "type": ["number", "null"] },
+        "powerWatts": { "type": ["number", "null"] },
+        "clockMhz": { "type": ["number", "null"] }
+      }
+    },
+    "gpu": {
+      "type": "object",
+      "required": ["name", "coreLoadPercent", "memoryUsedMb", "memoryTotalMb"],
+      "properties": {
+        "name": { "type": "string" },
+        "coreLoadPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "memoryUsedMb": { "type": "integer", "minimum": 0 },
+        "memoryTotalMb": { "type": "integer", "minimum": 0 },
+        "temperatureCelsius": { "type": ["number", "null"] },
+        "powerWatts": { "type": ["number", "null"] },
+        "fanSpeedPercent": { "type": ["number", "null"] }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["usedBytes", "totalBytes", "usedPercent", "availableBytes"],
+      "properties": {
+        "usedBytes": { "type": "integer", "minimum": 0 },
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "usedPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "availableBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "storageList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["driveLetter", "label", "usedBytes", "totalBytes", "usedPercent"],
+        "properties": {
+          "driveLetter": { "type": "string" },
+          "label": { "type": "string" },
+          "usedBytes": { "type": "integer", "minimum": 0 },
+          "totalBytes": { "type": "integer", "minimum": 0 },
+          "usedPercent": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    "networkList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["adapterName", "bytesReceivedPerSec", "bytesSentPerSec"],
+        "properties": {
+          "adapterName": { "type": "string" },
+          "bytesReceivedPerSec": { "type": "integer", "minimum": 0 },
+          "bytesSentPerSec": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}
+
